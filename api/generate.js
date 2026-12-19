@@ -1,0 +1,1 @@
+export default async function handler(req,res){if(req.method!=='POST')return res.status(405).json({message:'Method not allowed'});return res.status(503).json({message:'واجهة NOVA جاهزة. محرك توليد الصور يحتاج ربط مزود AI ومفتاحه في إعدادات Vercel.'});}
