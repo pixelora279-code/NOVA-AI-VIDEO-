@@ -222,16 +222,39 @@ export default function VideoMerger() {
       ]);
       if (concatCode !== 0) throw new Error('تعذر تجميع المقاطع بعد تحويلها.');
 
+      stepRef.current = 'إضافة علامة NOVA المائية';
+      setStatus('إضافة شعار NOVA أسفل الفيديو...');
+      const watermarkImage = new Image();
+      watermarkImage.src = '/nova-watermark.svg';
+      await new Promise((resolve, reject) => {
+        watermarkImage.onload = resolve;
+        watermarkImage.onerror = () => reject(new Error('تعذر تحميل شعار NOVA'));
+      });
+      const watermarkCanvas = document.createElement('canvas');
+      watermarkCanvas.width = 560;
+      watermarkCanvas.height = 150;
+      watermarkCanvas.getContext('2d').drawImage(watermarkImage, 0, 0, 560, 150);
+      const watermarkBlob = await new Promise(resolve => watermarkCanvas.toBlob(resolve, 'image/png'));
+      if (!watermarkBlob) throw new Error('تعذر تجهيز شعار NOVA');
+      await engine.writeFile('nova_watermark.png', new Uint8Array(await watermarkBlob.arrayBuffer()));
+      const watermarkCode = await engine.exec([
+        '-y', '-i', 'nova_final.mp4', '-i', 'nova_watermark.png',
+        '-filter_complex', '[1:v]scale=220:-1,format=rgba,colorchannelmixer=aa=0.78[wm];[0:v][wm]overlay=W-w-24:H-h-24:format=auto',
+        '-map', '0:v:0', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'ultrafast',
+        '-crf', quality === 'high' ? '20' : '25', '-pix_fmt', 'yuv420p',
+        '-c:a', 'copy', '-movflags', '+faststart', 'nova_watermarked.mp4'
+      ]);
+      if (watermarkCode !== 0) throw new Error('تعذرت إضافة علامة NOVA إلى الفيديو.');
       stepRef.current = 'قراءة ملف MP4 النهائي';
       setStatus('تجهيز ملف الفيديو النهائي...');
-      const data = await engine.readFile('nova_final.mp4');
+      const data = await engine.readFile('nova_watermarked.mp4');
       const outputBlob = new Blob([data], { type: 'video/mp4' });
       const outputUrl = URL.createObjectURL(outputBlob);
       outputUrlRef.current = outputUrl;
       setResult(outputUrl);
       setProgress(100);
       setStatus('تم الدمج بنجاح! أصبح الفيديو جاهزًا للمعاينة والتنزيل.');
-      for (const name of [...normalized, 'nova_concat.txt', 'nova_final.mp4']) {
+      for (const name of [...normalized, 'nova_concat.txt', 'nova_final.mp4', 'nova_watermark.png', 'nova_watermarked.mp4']) {
         try { await engine.deleteFile(name); } catch {}
       }
     } catch (exception) {
