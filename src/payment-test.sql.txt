@@ -1,0 +1,6 @@
+NOVA payment test mode notes:
+- Test requests are inserted into public.nova_payment_requests with status='test' and is_test=true.
+- Test mode never upgrades a user to a paid plan.
+- Real payment requests use status='pending' and is_test=false.
+- Only a verified payment-provider webhook/server function may mark a payment paid and activate a subscription.
+- Never store card numbers, CVV, passwords, OTPs, or provider secret keys in the browser/database.
