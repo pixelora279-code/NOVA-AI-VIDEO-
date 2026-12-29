@@ -34,15 +34,18 @@ export default function VideoMerger() {
   const ffmpegRef = useRef(null);
   const inputRef = useRef(null);
   const stageRef = useRef(0);
+  const objectUrlsRef = useRef(new Set());
+  const outputUrlRef = useRef('');
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
 
   useEffect(() => () => {
-    files.forEach(file => URL.revokeObjectURL(file.url));
-    if (result) URL.revokeObjectURL(result);
-  }, [files, result]);
+    objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
+    if (outputUrlRef.current) URL.revokeObjectURL(outputUrlRef.current);
+  }, []);
 
   function clearResult() {
-    if (result) URL.revokeObjectURL(result);
+    if (outputUrlRef.current) URL.revokeObjectURL(outputUrlRef.current);
+    outputUrlRef.current = '';
     setResult('');
   }
 
@@ -67,6 +70,7 @@ export default function VideoMerger() {
       url: URL.createObjectURL(file),
       duration: 0
     }));
+    accepted.forEach(file => objectUrlsRef.current.add(file.url));
     setFiles(old => [...old, ...accepted]);
     clearResult();
     setError('');
@@ -96,14 +100,14 @@ export default function VideoMerger() {
   function remove(index) {
     setFiles(old => {
       const removed = old[index];
-      if (removed) URL.revokeObjectURL(removed.url);
+      if (removed) { URL.revokeObjectURL(removed.url); objectUrlsRef.current.delete(removed.url); }
       return old.filter((_, current) => current !== index);
     });
     clearResult();
   }
 
   function clearAll() {
-    files.forEach(file => URL.revokeObjectURL(file.url));
+    files.forEach(file => { URL.revokeObjectURL(file.url); objectUrlsRef.current.delete(file.url); });
     setFiles([]);
     clearResult();
     setError('');
@@ -159,7 +163,8 @@ export default function VideoMerger() {
 
         let hasAudio = true;
         try {
-          await engine.exec(['-i', inputName, '-map', '0:a:0', '-t', '0.1', '-f', 'null', '-']);
+          const probeCode = await engine.exec(['-i', inputName, '-map', '0:a:0', '-t', '0.1', '-f', 'null', '-']);
+          hasAudio = probeCode === 0;
         } catch {
           hasAudio = false;
         }
@@ -190,7 +195,8 @@ export default function VideoMerger() {
           '-movflags', '+faststart',
           outputName
         ];
-        await engine.exec(args);
+        const convertCode = await engine.exec(args);
+        if (convertCode !== 0) throw new Error('تعذر تحويل المقطع: ' + item.name);
         normalized.push(outputName);
         stageRef.current = index + 1;
         setProgress(Math.round(((index + 1) / files.length) * 88) + 2);
@@ -200,15 +206,18 @@ export default function VideoMerger() {
       setStatus('تجميع المقاطع بالترتيب المحدد...');
       const list = normalized.map(name => "file '" + name + "'").join('\n');
       await engine.writeFile('nova_concat.txt', new TextEncoder().encode(list));
-      await engine.exec([
+      const concatCode = await engine.exec([
         '-y', '-f', 'concat', '-safe', '0', '-i', 'nova_concat.txt',
         '-c', 'copy', '-movflags', '+faststart', 'nova_final.mp4'
       ]);
+      if (concatCode !== 0) throw new Error('تعذر تجميع المقاطع بعد تحويلها.');
 
       setStatus('تجهيز ملف الفيديو النهائي...');
       const data = await engine.readFile('nova_final.mp4');
       const outputBlob = new Blob([data], { type: 'video/mp4' });
-      setResult(URL.createObjectURL(outputBlob));
+      const outputUrl = URL.createObjectURL(outputBlob);
+      outputUrlRef.current = outputUrl;
+      setResult(outputUrl);
       setProgress(100);
       setStatus('تم الدمج بنجاح! أصبح الفيديو جاهزًا للمعاينة والتنزيل.');
       for (const name of [...normalized, 'nova_concat.txt', 'nova_final.mp4']) {
