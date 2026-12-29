@@ -36,6 +36,8 @@ export default function VideoMerger() {
   const stageRef = useRef(0);
   const objectUrlsRef = useRef(new Set());
   const outputUrlRef = useRef('');
+  const lastLogRef = useRef('');
+  const stepRef = useRef('بدء التشغيل');
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
 
   useEffect(() => () => {
@@ -130,6 +132,8 @@ export default function VideoMerger() {
     setNotice('');
     clearResult();
     setStatus('تحميل محرك معالجة الفيديو لأول مرة...');
+    stepRef.current = 'تحميل مكتبات الدمج';
+    lastLogRef.current = '';
     let engine;
 
     try {
@@ -143,8 +147,9 @@ export default function VideoMerger() {
           setProgress(Math.min(90, Math.round(((stageRef.current + fraction) / files.length) * 88) + 2));
         });
         engine.on('log', ({ message }) => {
-          if (message) setStatus(message.slice(-110));
+          if (message) lastLogRef.current = String(message).slice(-220);
         });
+        stepRef.current = 'تحميل ملفات محرك FFmpeg من شبكة CDN';
         await engine.load({
           coreURL: await toBlobURL(CORE_BASE + '/ffmpeg-core.js', 'text/javascript'),
           wasmURL: await toBlobURL(CORE_BASE + '/ffmpeg-core.wasm', 'application/wasm')
@@ -159,9 +164,11 @@ export default function VideoMerger() {
         const item = files[index];
         const inputName = 'nova_input_' + index;
         const outputName = 'nova_clip_' + index + '.mp4';
+        stepRef.current = 'قراءة المقطع ' + (index + 1) + ': ' + item.name;
         setStatus('تجهيز المقطع ' + (index + 1) + ' من ' + files.length + ': ' + item.name);
         await engine.writeFile(inputName, await fetchFile(item.file));
 
+        stepRef.current = 'فحص المسار الصوتي للمقطع ' + (index + 1);
         let hasAudio = true;
         try {
           const probeCode = await engine.exec(['-i', inputName, '-map', '0:a:0', '-t', '0.1', '-f', 'null', '-']);
@@ -196,6 +203,7 @@ export default function VideoMerger() {
           '-movflags', '+faststart',
           outputName
         ];
+        stepRef.current = 'تحويل المقطع ' + (index + 1) + ' إلى MP4';
         const convertCode = await engine.exec(args);
         if (convertCode !== 0) throw new Error('تعذر تحويل المقطع: ' + item.name);
         normalized.push(outputName);
@@ -204,6 +212,7 @@ export default function VideoMerger() {
         try { await engine.deleteFile(inputName); } catch {}
       }
 
+      stepRef.current = 'تجميع ملفات MP4 بالترتيب';
       setStatus('تجميع المقاطع بالترتيب المحدد...');
       const list = normalized.map(name => "file '" + name + "'").join('\n');
       await engine.writeFile('nova_concat.txt', new TextEncoder().encode(list));
@@ -213,6 +222,7 @@ export default function VideoMerger() {
       ]);
       if (concatCode !== 0) throw new Error('تعذر تجميع المقاطع بعد تحويلها.');
 
+      stepRef.current = 'قراءة ملف MP4 النهائي';
       setStatus('تجهيز ملف الفيديو النهائي...');
       const data = await engine.readFile('nova_final.mp4');
       const outputBlob = new Blob([data], { type: 'video/mp4' });
@@ -225,8 +235,9 @@ export default function VideoMerger() {
         try { await engine.deleteFile(name); } catch {}
       }
     } catch (exception) {
-      const message = exception?.message || 'حدث خطأ غير معروف';
-      setError('لم يكتمل الدمج: ' + message + '. تأكدي من اتصال الإنترنت، وجربي مقاطع أقصر أو بصيغة MP4 أو MOV.');
+      const message = exception?.message || (typeof exception === 'string' ? exception : String(exception)) || 'سبب غير محدد';
+      const detail = lastLogRef.current ? ' آخر سجل من المحرك: ' + lastLogRef.current : '';
+      setError('فشلت خطوة: ' + stepRef.current + '. السبب: ' + message + '.' + detail + ' جرّبي مقطعين MP4 قصيرين أولًا، وإذا استمر الخطأ أرسلي نص الرسالة كاملًا.');
       setStatus('');
     } finally {
       stageRef.current = 0;
