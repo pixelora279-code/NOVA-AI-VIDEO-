@@ -50,6 +50,7 @@ export default function VideoMerger() {
   }
 
   function add(list) {
+    if (busy) return;
     const incoming = Array.from(list || []).filter(file =>
       file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(file.name)
     );
