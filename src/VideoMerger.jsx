@@ -4,7 +4,7 @@ import {
   Scissors, LoaderCircle, X, Clock3, HardDrive, Plus
 } from 'lucide-react';
 
-const CORE_BASE = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
+const CORE_BASE = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
 const MAX_CLIPS = 12;
 
 function formatSize(bytes) {
